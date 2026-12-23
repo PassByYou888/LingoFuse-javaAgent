@@ -1,0 +1,182 @@
+# LingoFuse-javaAgent — Java Client for Z-AgentHub
+
+**Official Java client for [Z-AgentHub](https://github.com/PassByYou888/Z-AgentHub).** It connects to the unified LingoFuse JSON protocol and does not contain a self-hosted Python LLM or agent service.
+
+All agent capabilities — local or remote models, multimodal input, structured output, sessions, task orchestration, MCP and authentication — are provided by Z-AgentHub. This repository supplies the typed Java client, a plain-Java protocol self-test and an interoperability probe.
+
+---
+
+## Architecture
+
+```mermaid
+flowchart LR
+    subgraph CLIENT["Java side (this repository)"]
+        APP["Java application"]
+        SDK["ZAgentHubClient<br/>src/main/java/z_agenthub"]
+        PROBE["Interoperability probe<br/>ZAgentHubProbe"]
+        BIND["Vendored LingoFuse binding<br/>src/main/java/lingofuse"]
+    end
+    subgraph LF["LingoFuse"]
+        EP["ipc:z_agenthub"]
+        NAME["ZAgentHub"]
+    end
+    subgraph HUB["Z-AgentHub server"]
+        RT["HubRuntime"]
+        CAP["Model gateway / multimodal / sessions / orchestration / MCP"]
+    end
+    APP --> SDK --> BIND --> EP --> NAME --> RT
+    PROBE --> SDK
+    RT --> CAP
+```
+
+| Layer | Responsibility |
+| --- | --- |
+| Z-AgentHub | Agent loop, models, sessions, tasks, MCP, auth |
+| LingoFuse | IPC transport, JSON Call and error envelope |
+| Vendored binding | Low-level Java FFM binding access |
+| This repository | Z-AgentHub protocol client and probe |
+
+---
+
+## Unified protocol
+
+- Default endpoint: `ipc:z_agenthub`
+- Target application: `ZAgentHub`
+- Transport: LingoFuse JSON Call
+- Success envelope: `{"ok":true,"status":200,"data":{...}}`
+- Error envelope: `{"ok":false,"status":<code>,"error":"...","data":{...}}`
+- Authentication: add a `token` field when the server enables auth
+- Capabilities: 22 JSON APIs for discovery, sessions, tasks and orchestration
+
+`service_info` returns service information directly; every other business API uses the envelope. The client calls `service_info`, `health` and `manifest` first, then creates a session or submits tasks.
+
+### Client API
+
+```java
+import z_agenthub.ZAgentHubClient;
+
+public final class Demo {
+    public static void main(String[] args) throws Exception {
+        ZAgentHubClient.Options opts = new ZAgentHubClient.Options();
+        opts.endpoint = "ipc:z_agenthub";
+        opts.appName = "ZAgentHub";
+        opts.timeoutMs = 10_000;
+        opts.token = "";
+
+        try (ZAgentHubClient client = new ZAgentHubClient(opts)) {
+            client.connect();
+            var info = client.serviceInfo();
+            var session = client.createSession("java-demo", "default");
+
+            ZAgentHubClient.ChatOptions chat = new ZAgentHubClient.ChatOptions();
+            chat.sessionId = session.id;
+            var reply = client.chat("Summarize the current task", chat);
+
+            System.out.println(info.path("version").asText() + " " + reply.answer);
+            client.deleteSession(session.id);
+        }
+    }
+}
+```
+
+Methods:
+
+- `connect()` / `close()`: manage the LingoFuse IPC connection
+- `callRaw(api, payload)`: generic raw call returning the full JSON object
+- `serviceInfo()` / `health()` / `manifest()` / `tools()`: discovery
+- `createSession(title, agent)`: create a session
+- `listSessions(limit)` / `getSession(id)` / `deleteSession(id)`: sessions
+- `chat(message, options)`: send a message, return task id, task and answer
+
+Any of the 22 APIs can be called through `callRaw`. Implement `ZAgentHubClient.Transport` to inject a mock transport in tests.
+
+---
+
+## Quick start
+
+### 1. Start the Z-AgentHub LingoFuse server
+
+Follow the [Z-AgentHub client integration guide](https://github.com/PassByYou888/Z-AgentHub/blob/main/docs/CLIENT_INTEGRATION.md) and start the server on `ipc:z_agenthub`.
+
+### 2. Requirements
+
+- JDK 22 or later (the binding uses the standard FFM API)
+- `LingoFuse64.dll` / `liblingofuse.so` / `liblingofuse.dylib` on the loader search path
+- Jackson 2.17.2 (Maven resolves it; `build.ps1` downloads the three jars into `target/libs`)
+
+The LingoFuse Java binding is vendored under `src/main/java/lingofuse`, so this repository does not require a local LingoFuse checkout.
+
+### 3. Build and test
+
+Without Maven:
+
+```powershell
+.\build.ps1
+```
+
+With Maven:
+
+```powershell
+mvn -B package
+mvn -B test-compile
+```
+
+### 4. Run the interoperability probe
+
+After `.\build.ps1`:
+
+```powershell
+java --enable-native-access=ALL-UNNAMED -cp "target/classes;target/libs/*" z_agenthub.ZAgentHubProbe
+```
+
+Or pass arguments:
+
+```powershell
+java --enable-native-access=ALL-UNNAMED -cp "target/classes;target/libs/*" z_agenthub.ZAgentHubProbe --endpoint ipc:z_agenthub --app ZAgentHub --timeout 10000 --chat "Hello"
+```
+
+Use `--session <id>` to join an existing session, `--keep-session` to keep a created session, and `--delete-session` to delete the target session before exit. Environment variables: `Z_AGENTHUB_ENDPOINT`, `Z_AGENTHUB_APP`, `Z_AGENTHUB_TOKEN`, `Z_AGENTHUB_SESSION`.
+
+Successful output puts one JSON object on the final stdout line (the LingoFuse native library may print a `Quiet = True` status line before it). The object contains `service`, `version`, `apis_count`, `health_ok`, `tools_count`, `session_ok`, `list_contains_session`, `roundtrip` and `session_deleted`.
+
+---
+
+## Repository layout
+
+| Path | Description |
+| --- | --- |
+| `src/main/java/z_agenthub/ZAgentHubClient.java` | Typed Z-AgentHub client and transport |
+| `src/main/java/z_agenthub/ZAgentHubProbe.java` | Unified-protocol probe |
+| `src/test/java/z_agenthub/ProtocolSelfTest.java` | Plain-Java protocol self-test |
+| `src/main/java/lingofuse/` | Vendored LingoFuse Java binding |
+| `build.ps1` | Download, compile and self-test script |
+| `pom.xml` | Maven build metadata |
+
+---
+
+## Cross-language interoperability
+
+The Pascal, C++, C#, TypeScript, Go, Rust and Java clients share the same endpoint, application name and JSON contract:
+
+- [LingoFuse-pasAgent](https://github.com/PassByYou888/LingoFuse-pasAgent) (Pascal v1)
+- [LingoFuse-pasAgent-v3](https://github.com/PassByYou888/LingoFuse-pasAgent-v3) (Pascal v3)
+- [LingoFuse-cppAgent](https://github.com/PassByYou888/LingoFuse-cppAgent) (C++)
+- [LingoFuse-csharpAgent](https://github.com/PassByYou888/LingoFuse-csharpAgent) (C#)
+- [LingoFuse-tsAgent](https://github.com/PassByYou888/LingoFuse-tsAgent) (TypeScript)
+- [LingoFuse-goAgent](https://github.com/PassByYou888/LingoFuse-goAgent) (Go)
+- [LingoFuse-rustAgent](https://github.com/PassByYou888/LingoFuse-rustAgent) (Rust)
+- [LingoFuse-javaAgent](https://github.com/PassByYou888/LingoFuse-javaAgent) (Java, this repository)
+
+Sessions and tasks created by one language client are stored in the same Z-AgentHub instance and can be inspected or continued by any other client.
+
+---
+
+## Boundaries
+
+- This repository does not contain model inference, the agent loop, provider gateway, session storage, task orchestration or an MCP server. Those belong to Z-AgentHub.
+- Server capabilities are defined by the live `manifest` response.
+- The vendored `lingofuse` package is the low-level LingoFuse binding; this repository adds the Z-AgentHub protocol client on top of it.
+
+## License
+
+MIT. See [LICENSE](LICENSE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

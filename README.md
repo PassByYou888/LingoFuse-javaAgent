@@ -1,8 +1,54 @@
 # LingoFuse-javaAgent — Java Client for Z-AgentHub
 
+English | [简体中文](README_zh.md)
+
 **Official Java client for [Z-AgentHub](https://github.com/PassByYou888/Z-AgentHub).** It connects to the unified LingoFuse JSON protocol and does not contain a self-hosted Python LLM or agent service.
 
 All agent capabilities — local or remote models, multimodal input, structured output, sessions, task orchestration, MCP and authentication — are provided by Z-AgentHub. This repository supplies the typed Java client, a plain-Java protocol self-test and an interoperability probe.
+
+---
+
+<!-- z-agenthub-language-fit-start -->
+
+## Java: business Agents that can cross transaction and permission boundaries
+
+Large enterprises rarely lack a model. They lack an Agent that can safely work inside a transaction, respect existing permissions and report what it changed. Java already holds those boundaries; this client lets an Agent work through them rather than around them.
+
+### A back-office request through Java boundaries
+
+```mermaid
+flowchart TB
+    Request["Business request"] --> Adapter["Java service adapter"]
+    Adapter --> Guard["Auth / transaction boundary"]
+    Guard --> Hub["Z-AgentHub planning and session"]
+    Hub --> Tool["Selected Java tool"]
+    Tool --> Ledger["Reconciliation / report / queue"]
+    Ledger --> Audit["Result and audit record"]
+    Audit --> Adapter
+    Adapter --> Reviewer["Human reviewer"]
+```
+
+### Why legacy Java makes Agents hesitate
+
+- Heavy frameworks, slow startup and memory overhead make throwaway Agent services expensive to run beside core systems.
+- Annotations, transactions and authorization rules live in the existing stack; a new Agent path that bypasses them is a compliance problem.
+- Years of business logic are spread across services and queues, so broad code generation is riskier than targeted tool calls.
+
+### What a Java client and tool provider can do
+
+- Expose selected Spring services, queues and reconciliation jobs as LingoFuse tools with the existing auth and transaction context intact.
+- Let Z-AgentHub plan a back-office task, call one bounded Java action at a time and pause for approval where policy requires it.
+- Keep the Agent session in the same Hub used by web and desktop clients, so operations, audit and support see one version of the work.
+
+### Back-office job: bottleneck and Agent-assisted path
+
+| Back-office job | Current bottleneck | Agent-assisted path |
+| --- | --- | --- |
+| Reconciliation | Manual query and spreadsheet | Tool calls bounded Java job |
+| Approval packet | Copy data across systems | Session keeps one evidence set |
+| Failure triage | Search logs by hand | Agent narrows the failing service |
+
+Z-AgentHub runs the model loop and session state; Java keeps transactions, permissions and enterprise integration. This repository supplies the typed client, probe and native tool examples.
 
 ---
 
